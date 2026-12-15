@@ -8,7 +8,8 @@ blocked MR. These tests are opt-in so they never run, or fail, on Free tier:
     GITLAB_TEST_PROJECT=<group>/<licensed-project>   (optional)
 
 They create and delete real MRs and branches, so point them at a throwaway
-project. Credentials come from the usual live-test settings, never from code.
+project. Credentials: GITLAB_TOKEN if set, otherwise your existing `glab auth login`.
+Nothing secret lives in code.
 """
 
 import json
@@ -19,9 +20,9 @@ import pytest
 from tests.live.skills.base import CLISkillTest
 
 try:
-    from conftest import GitLabAPI, GitLabAPIError
+    from conftest import GitLabAPI, GitLabAPIError, GitLabConfig
 except ImportError:
-    from tests.live.conftest import GitLabAPI, GitLabAPIError
+    from tests.live.conftest import GitLabAPI, GitLabAPIError, GitLabConfig
 
 pytestmark = [
     pytest.mark.live,
@@ -30,6 +31,17 @@ pytestmark = [
         reason="Merge dependencies need Premium/Ultimate; set GITLAB_TEST_PREMIUM=1",
     ),
 ]
+
+
+@pytest.fixture(scope="session")
+def gitlab_config() -> GitLabConfig:
+    """Target gitlab.com (or GITLAB_HOST) using GITLAB_TOKEN if set, else the glab login."""
+    host = os.environ.get("GITLAB_HOST", "gitlab.com")
+    token = os.environ.get("GITLAB_TOKEN", "")
+    return GitLabConfig(
+        url=f"https://{host}", host=host, token=token, root_token=token,
+        maintainer_token=token, developer_token=token, reporter_token=token,
+    )
 
 
 @pytest.fixture(scope="module")
