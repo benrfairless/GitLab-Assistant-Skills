@@ -139,7 +139,7 @@ glab mr create [options]
 | `--remove-source-branch` | Remove source branch on merge |
 | `-i, --related-issue=<id>` | Create the MR for an issue (use `--copy-issue-labels` to copy its labels) |
 | `--auto-merge` | Merge automatically when all merge checks pass |
-| `--merge-after=<date>` | Block merging until `YYYY-MM-DD` or an RFC 3339 timestamp |
+| `--merge-after=<date>` | Block merging until `YYYY-MM-DD`, an RFC 3339 timestamp or a relative date like `2w` (GitLab 17.8 or later) |
 | `--description-file=<file>` | Read the description from a file (`-` for stdin) |
 | `--template=<name>` | Pre-fill the description from `.gitlab/merge_request_templates/` |
 | `-w, --web` | Open created MR in browser |
@@ -166,7 +166,7 @@ glab mr create -t "Feature" --web
 glab mr create --related-issue 34
 ```
 
-### Create Merge Request for an Issue
+### Create merge request for an issue
 
 ```bash
 glab mr for <issue-id> [options]
@@ -181,7 +181,7 @@ Creates a branch and MR from an issue. Aliases: `glab mr new-for`, `glab mr crea
 glab mr for 34 --draft
 ```
 
-### List Issues an MR Closes
+### List issues an MR closes
 
 ```bash
 glab mr issues <id>
@@ -272,6 +272,8 @@ glab mr merge 123 --auto-merge
 glab mr merge 123 --sha <commit-sha>
 ```
 
+`--auto-merge` is on by default when a pipeline is running; pass `--auto-merge=false` to merge immediately. In a fast-forward project, `--skip-ci` needs `--squash` and cannot be combined with `--rebase`.
+
 An MR with an unmerged merge dependency cannot merge until its blocking MR merges; see [Merge dependencies](#merge-dependencies).
 
 ### Update Merge Request
@@ -311,15 +313,16 @@ glab mr update 123 --ready
 glab mr update 123 -l "approved" --unlabel "needs-review"
 ```
 
-### Notes and Discussions
+### Notes and discussions
 
 For threaded comments, prefer the stable `glab api` Discussions route. The [gitlab-discussion](../gitlab-discussion/SKILL.md) skill covers it in full (suggestions, issue threads, bulk resolve). The `glab mr note` subcommands below are a shorter alternative, but glab marks them EXPERIMENTAL.
 
 Use the URL-encoded project path (`my-group%2Fmy-project`) or numeric project ID. The API needs the full discussion `id`, not a prefix.
 
 ```bash
-# List unresolved threads (id and first line of each)
-glab api "projects/my-group%2Fmy-project/merge_requests/123/discussions" | \
+# List unresolved threads (id and first line of each); --paginate because the API returns 20 per page
+# (with --paginate the jq filter runs once per page, which is fine for this per-thread filter)
+glab api "projects/my-group%2Fmy-project/merge_requests/123/discussions" --paginate | \
   jq -r '.[] | select(.notes[0].resolvable == true and .notes[0].resolved == false) | "[\(.id)] \(.notes[0].author.username): \(.notes[0].body | split("\n")[0])"'
 
 # Start a new thread
@@ -404,7 +407,7 @@ A merge dependency makes one MR wait for another: the **blocked MR** cannot merg
 
 **Requires a Premium or Ultimate project.** GitLab enforces the tier on the blocked MR only: a Premium blocked MR can depend on an MR in a Free project, but a Free project's MR cannot depend on anything. On Free, say so plainly and do not retry; adding a dependency will fail. Adding needs at least the Developer role; removing needs a role that can edit the blocked MR.
 
-Use the URL-encoded project path (`group%2Fproject`) or numeric project ID, and the MR's `iid` (the number after `!`).
+Use the URL-encoded project path (`group%2Fproject`) or numeric project ID, and the MR's `iid` (the number after `!`). Sources: GitLab's [merge request dependencies](https://docs.gitlab.com/user/project/merge_requests/dependencies/) page (tier and roles) and [merge requests API](https://docs.gitlab.com/api/merge_requests/) (endpoints and status codes). The `blocking_project_id` path form is documented but untested here, so use the numeric ID.
 
 ```bash
 # List what blocks MR 13 (each entry has an id, the block_id)
@@ -414,9 +417,9 @@ glab api "projects/my-group%2Fmy-project/merge_requests/13/blocks"
 glab api "projects/my-group%2Fmy-project/merge_requests/13/blocks" -X POST \
   -F blocking_merge_request_iid=12
 
-# Blocking MR in another project: add its project path or ID
+# Blocking MR in another project: add its numeric project ID
 glab api "projects/my-group%2Fmy-project/merge_requests/13/blocks" -X POST \
-  -F blocking_merge_request_iid=5 -F blocking_project_id=my-group%2Fother-project
+  -F blocking_merge_request_iid=5 -F blocking_project_id=<project-id>
 
 # Remove a dependency: use the block_id from the list call, not the MR number
 glab api "projects/my-group%2Fmy-project/merge_requests/13/blocks/1" -X DELETE
@@ -495,7 +498,7 @@ glab mr create --fill --yes
 | Cannot merge | Conflicts, pipeline failed, or an open merge dependency | Resolve conflicts, wait for pipeline, or check `.../blocks` |
 | Adding a merge dependency fails on a Free project | Merge dependencies need Premium or Ultimate on the blocked MR's project (GitLab does not document the exact status code returned) | Tell the person it is likely a tier limit; do not retry |
 | `409` adding a dependency | The dependency already exists | List `.../blocks` to confirm; nothing to do |
-| Delete dependency returns 404 | Used the MR number instead of the `block_id` | List `.../blocks` and use the `id` field |
+| Removing a dependency fails | Most likely the MR number was used instead of the `block_id` (inferred, not documented) | List `.../blocks` and use the `id` field |
 | Branch not found | Source branch deleted | Check if branch exists |
 
 ## Related Documentation
