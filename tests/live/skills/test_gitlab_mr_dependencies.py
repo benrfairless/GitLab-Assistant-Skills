@@ -14,6 +14,8 @@ Nothing secret lives in code.
 
 import json
 import os
+import time
+import warnings
 
 import pytest
 
@@ -82,14 +84,22 @@ def make_mr(gitlab_api: GitLabAPI, gitlab_project_id: int, unique_id: str):
     yield _make
 
     for branch, iid in created:
-        for cleanup in (
-            f"/projects/{gitlab_project_id}/merge_requests/{iid}",
-            f"/projects/{gitlab_project_id}/repository/branches/{branch.replace('/', '%2F')}",
-        ):
+        mr_path = f"/projects/{gitlab_project_id}/merge_requests/{iid}"
+        steps = (
+            ("close MR", lambda: gitlab_api.put(mr_path, {"state_event": "close"})),
+            ("delete MR", lambda: gitlab_api.delete(mr_path)),
+            (
+                "delete branch",
+                lambda: gitlab_api.delete(
+                    f"/projects/{gitlab_project_id}/repository/branches/{branch.replace('/', '%2F')}"
+                ),
+            ),
+        )
+        for label, step in steps:
             try:
-                gitlab_api.delete(cleanup)
-            except GitLabAPIError:
-                pass
+                step()
+            except GitLabAPIError as e:
+                warnings.warn(f"cleanup could not {label} for !{iid} ({branch}): {e}")
 
 
 class TestMergeDependencies(CLISkillTest):
@@ -136,7 +146,7 @@ class TestMergeDependencies(CLISkillTest):
         assert second.returncode != 0
         assert "409" in (second.stdout + second.stderr)
 
-    @pytest.mark.readonly
+    @pytest.mark.destructive
     def test_blocked_mr_not_mergeable(self, make_mr, run_glab, gitlab_project: str):
         blocking = make_mr("blocking")
         blocked = make_mr("blocked")
@@ -146,9 +156,17 @@ class TestMergeDependencies(CLISkillTest):
             "-F", f"blocking_merge_request_iid={blocking['iid']}",
         ))
 
-        mr = run_glab(
-            "api",
-            f"projects/{gitlab_project.replace('/', '%2F')}/merge_requests/{blocked['iid']}",
-        )
-        self.assert_success(mr)
-        assert json.loads(mr.stdout)["detailed_merge_status"] == "merge_request_blocked"
+        # GitLab computes merge status asynchronously; wait for it to settle
+        transient = {"checking", "preparing", "unchecked"}
+        status = None
+        for _ in range(15):
+            mr = run_glab(
+                "api",
+                f"projects/{gitlab_project.replace('/', '%2F')}/merge_requests/{blocked['iid']}",
+            )
+            self.assert_success(mr)
+            status = json.loads(mr.stdout)["detailed_merge_status"]
+            if status not in transient:
+                break
+            time.sleep(2)
+        assert status == "merge_request_blocked"
