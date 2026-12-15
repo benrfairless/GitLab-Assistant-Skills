@@ -1,0 +1,129 @@
+"""
+Unit checks for skills/gitlab-mr/SKILL.md.
+
+These guard the documented commands against drift from glab 1.139.0 and
+confirm the merge dependency section is present and accurate.
+"""
+
+import re
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+SKILL = ROOT / "skills" / "gitlab-mr" / "SKILL.md"
+
+
+@pytest.fixture(scope="module")
+def text() -> str:
+    return SKILL.read_text()
+
+
+@pytest.fixture(scope="module")
+def frontmatter(text: str) -> str:
+    match = re.match(r"---\n(.*?)\n---\n", text, re.DOTALL)
+    assert match, "SKILL.md must start with YAML frontmatter"
+    return match.group(1)
+
+
+@pytest.mark.unit
+class TestMergeDependencies:
+    def test_has_merge_dependencies_heading(self, text):
+        assert re.search(r"^### Merge dependencies", text, re.MULTILINE)
+
+    @pytest.mark.parametrize(
+        "needle",
+        [
+            "merge_requests/<iid>/blocks",
+            "-X POST",
+            "blocking_merge_request_iid",
+            "blocking_project_id",
+            "-X DELETE",
+            "blocks/<block_id>",
+        ],
+    )
+    def test_documents_blocks_endpoints(self, text, needle):
+        assert needle in text
+
+    def test_explains_block_term_and_block_id(self, text):
+        assert "block_id" in text
+        assert "blocking MR" in text and "blocked MR" in text
+
+    def test_states_tier_requirement(self, text):
+        assert "Premium" in text and "Ultimate" in text
+
+    def test_troubleshooting_covers_free_tier(self, text):
+        troubleshooting = text.split("## Troubleshooting", 1)[1]
+        assert "dependenc" in troubleshooting.lower()
+
+    @pytest.mark.parametrize(
+        "row",
+        [
+            r"List merge dependencies.*\|\s*-\s*\|",
+            r"Add merge dependency.*\|\s*⚠️\s*\|",
+            r"Remove merge dependency.*\|\s*⚠️⚠️\s*\|",
+        ],
+    )
+    def test_quick_reference_risk_levels(self, text, row):
+        assert re.search(row, text)
+
+
+@pytest.mark.unit
+class TestNativeCommandCoverage:
+    @pytest.mark.parametrize(
+        "needle",
+        [
+            "glab mr note create",
+            "glab mr note list",
+            "glab mr note resolve",
+            "glab mr note reopen",
+            "glab mr for",
+            "glab mr issues",
+            "--merge-after",
+            "--sha",
+            "--rebase",
+            "--skip-ci",
+            "--related-issue",
+        ],
+    )
+    def test_documents_native_command(self, text, needle):
+        assert needle in text
+
+
+@pytest.mark.unit
+class TestStaleFlagsRemoved:
+    @pytest.mark.parametrize(
+        "stale",
+        [
+            "--when-pipeline-succeeds",
+            "--squash-on-merge",
+            "--state=",
+            'glab mr update 123 -r "user1,user2"',
+        ],
+    )
+    def test_stale_flag_absent(self, text, stale):
+        assert stale not in text
+
+    @pytest.mark.parametrize(
+        "current",
+        ["--auto-merge", "--squash-before-merge", "--merged", "--closed", "--reviewer"],
+    )
+    def test_current_flag_present(self, text, current):
+        assert current in text
+
+
+@pytest.mark.unit
+class TestMetadata:
+    def test_description_mentions_dependencies(self, frontmatter):
+        assert "dependenc" in frontmatter.lower()
+
+    def test_skill_version_bumped(self, frontmatter):
+        assert 'version: "1.1.0"' in frontmatter
+
+    def test_root_version_bumped(self):
+        assert (ROOT / "VERSION").read_text().strip() == "1.2.0"
+
+    def test_glossary_defines_terms(self):
+        glossary = (ROOT / "GLOSSARY.md").read_text()
+        for term in ("Merge dependency", "Blocking MR", "Blocked MR"):
+            assert term in glossary
