@@ -5,6 +5,7 @@ These guard the documented commands against drift from glab 1.139.0 and
 confirm the merge dependency section is present and accurate.
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -179,3 +180,29 @@ class TestMetadata:
         glossary = (ROOT / "GLOSSARY.md").read_text()
         for term in ("Merge dependency", "Blocking MR", "Blocked MR"):
             assert term in glossary
+
+
+@pytest.mark.unit
+class TestVersionsAgree:
+    """VERSION is the single source; every other place must match it."""
+
+    @pytest.fixture(scope="class")
+    def version(self):
+        return (ROOT / "VERSION").read_text().strip()
+
+    def test_plugin_json(self, version):
+        plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
+        assert plugin["version"] == version
+
+    def test_marketplace_json(self, version):
+        market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text())
+        assert market["metadata"]["version"] == version
+        assert all(p["version"] == version for p in market["plugins"])
+
+    def test_readme_badge(self, version):
+        readme = (ROOT / "README.md").read_text()
+        assert f"badge/version-{version}-blue" in readme
+
+    def test_readme_whats_new_has_this_version(self, version):
+        readme = (ROOT / "README.md").read_text()
+        assert f"## What's New in v{version}" in readme
