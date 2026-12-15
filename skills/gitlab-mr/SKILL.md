@@ -1,7 +1,7 @@
 ---
 name: "gitlab-mr"
-description: "GitLab merge request operations. ALWAYS use this skill when user wants to: (1) list merge requests, (2) view MR details, (3) create new MRs, (4) approve/merge MRs, (5) checkout MR branches, (6) add notes/comments, (7) rebase MRs."
-version: "1.0.0"
+description: "GitLab merge request operations. ALWAYS use this skill when user wants to: (1) list merge requests, (2) view MR details, (3) create new MRs (including from an issue), (4) approve/merge MRs, (5) checkout MR branches, (6) add notes, threaded comments or resolve discussions, (7) rebase MRs, (8) manage merge dependencies (make one MR wait for another, list or remove blockers, 'blocked by' / 'depends on' MRs)."
+version: "1.1.0"
 author: "GitLab-Assistant-Skills"
 license: "MIT"
 allowed-tools: ["Bash", "Read", "Glob", "Grep"]
@@ -26,6 +26,13 @@ Merge request operations for GitLab using the `glab` CLI.
 | Reopen MR | `glab mr reopen <id>` | ⚠️ |
 | Delete MR | `glab mr delete <id>` | ⚠️⚠️ |
 | Rebase MR | `glab mr rebase <id>` | ⚠️ |
+| Create MR for an issue | `glab mr for <issue-id>` | ⚠️ |
+| List issues an MR closes | `glab mr issues <id>` | - |
+| List discussions | `glab mr note list <id>` | - |
+| Resolve discussion | `glab mr note resolve <id> <discussion-id>` | ⚠️ |
+| List merge dependencies | `glab api projects/<path>/merge_requests/<iid>/blocks` | - |
+| Add merge dependency | `glab api ... /blocks -X POST -F blocking_merge_request_iid=<n>` | ⚠️ |
+| Remove merge dependency | `glab api ... /blocks/<block_id> -X DELETE` | ⚠️⚠️ |
 
 **Risk Legend**: - Safe | ⚠️ Caution | ⚠️⚠️ Warning | ⚠️⚠️⚠️ Danger
 
@@ -58,8 +65,11 @@ glab mr list [options]
 | `-c, --closed` | Only closed MRs (open MRs are the default) |
 | `-M, --merged` | Only merged MRs |
 | `-A, --all` | MRs in every state |
+| `-d, --draft` / `--not-draft` | Only draft / only non-draft MRs |
+| `--search=<text>` | Match text in title and description |
 | `--source-branch=<branch>` | Filter by source branch |
 | `--target-branch=<branch>` | Filter by target branch |
+| `-F, --output=<format>` | `text` or `json` (pair with `--jq`) |
 | `-P, --per-page=<n>` | Number of items per page |
 
 **Examples:**
@@ -72,6 +82,10 @@ glab mr list --reviewer=@me
 
 # List open MRs with specific label (open is the default)
 glab mr list --label=bug
+
+# List merged MRs, or every MR regardless of state
+glab mr list --merged
+glab mr list --all
 
 # List MRs targeting main branch
 glab mr list --target-branch=main
@@ -122,6 +136,11 @@ glab mr create [options]
 | `-m, --milestone=<milestone>` | Milestone title |
 | `--squash-before-merge` | Squash commits on merge |
 | `--remove-source-branch` | Remove source branch on merge |
+| `-i, --related-issue=<id>` | Create the MR for an issue (use `--copy-issue-labels` to copy its labels) |
+| `--auto-merge` | Merge automatically when all merge checks pass |
+| `--merge-after=<date>` | Block merging until `YYYY-MM-DD` or an RFC 3339 timestamp |
+| `--description-file=<file>` | Read the description from a file (`-` for stdin) |
+| `--template=<name>` | Pre-fill the description from `.gitlab/merge_request_templates/` |
 | `-w, --web` | Open created MR in browser |
 | `-y, --yes` | Skip confirmation prompts |
 
@@ -141,7 +160,33 @@ glab mr create -t "Fix bug" -r "reviewer1,reviewer2" -l "bug,urgent"
 
 # Create MR and open in browser
 glab mr create -t "Feature" --web
+
+# Create MR for issue 34 (branch and title come from the issue)
+glab mr create --related-issue 34
 ```
+
+### Create Merge Request for an Issue
+
+```bash
+glab mr for <issue-id> [options]
+```
+
+Creates a branch and MR from an issue. Aliases: `glab mr new-for`, `glab mr create-for`.
+
+**Options:** `--draft`, `-l, --label`, `--with-labels` (copy the issue's labels), `-a, --assignee`, `-m, --milestone`, `-b, --target-branch`, `--remove-source-branch`.
+
+```bash
+# Create MR for issue 34 as a draft
+glab mr for 34 --draft
+```
+
+### List Issues an MR Closes
+
+```bash
+glab mr issues <id>
+```
+
+Shows the issues that close when the MR merges.
 
 ### Checkout Merge Request Branch
 
@@ -180,6 +225,9 @@ glab mr revoke <id>
 
 # View approvers
 glab mr approvers <id>
+
+# Approve only if the MR head is the commit you reviewed
+glab mr approve <id> --sha <commit-sha>
 ```
 
 ### Merge/Close/Reopen
@@ -201,7 +249,11 @@ glab mr reopen <id>
 | `-s, --squash` | Squash commits |
 | `-d, --remove-source-branch` | Delete source branch after merge |
 | `--auto-merge` | Merge automatically when all merge checks pass |
+| `-r, --rebase` | Rebase commits onto the base branch |
+| `--sha=<commit-sha>` | Merge only if the source branch head matches this SHA (guards against unreviewed commits) |
+| `--skip-ci` | Add `[ci skip]` to the commit that lands on the target branch |
 | `-m, --message=<msg>` | Custom merge commit message |
+| `--squash-message=<msg>` | Custom squash commit message |
 | `-y, --yes` | Skip confirmation |
 
 **Examples:**
@@ -214,7 +266,12 @@ glab mr merge 123 --remove-source-branch
 
 # Auto-merge when all merge checks pass
 glab mr merge 123 --auto-merge
+
+# Merge only the commit that was reviewed
+glab mr merge 123 --sha <commit-sha>
 ```
+
+An MR with an unmerged merge dependency cannot merge until its blocking MR merges; see [Merge dependencies](#merge-dependencies).
 
 ### Update Merge Request
 
@@ -231,6 +288,8 @@ glab mr update <id> [options]
 | `--reviewer=<users>` | Update reviewers (prefix `+` to add, `-` or `!` to remove, otherwise replaces) |
 | `-l, --label=<labels>` | Update labels |
 | `-u, --unlabel=<labels>` | Remove labels |
+| `--target-branch=<branch>` | Change the target branch |
+| `--merge-after=<date>` | Block merging until `YYYY-MM-DD` or an RFC 3339 timestamp |
 | `--draft` | Mark as draft |
 | `-r, --ready` | Mark as ready (remove draft status) |
 | `--lock-discussion` | Lock discussion |
@@ -251,19 +310,42 @@ glab mr update 123 --ready
 glab mr update 123 -l "approved" --unlabel "needs-review"
 ```
 
-### Add Note/Comment
+### Notes and Discussions
 
 ```bash
-glab mr note <id> -m "<message>"
+glab mr note create <id> -m "<message>"
+glab mr note list <id>
+glab mr note resolve <id> <discussion-id>
 ```
+
+**Subcommands** (marked EXPERIMENTAL by glab, so behaviour may change):
+| Subcommand | Purpose |
+|------------|---------|
+| `glab mr note create` | Add a comment as a new thread; `--reply <discussion-id>` replies, `--file` with `--line` or `--old-line` comments on a diff |
+| `glab mr note list` | List discussions; filter with `--state all\|resolved\|unresolved`, `--type all\|general\|diff\|system`, `--file`; `-F json` for scripting |
+| `glab mr note resolve` / `reopen` | Resolve or reopen a discussion (discussion ID, 8+ character prefix, or note ID) |
+| `glab mr note update` / `delete` | Edit or delete a note by note ID (delete: ⚠️⚠️) |
+| `glab mr note draft` | Manage pending review comments that are not yet published |
+
+**Create flags:** `-m, --message`, `--reply`, `--file`, `--line`, `--old-line`, `--internal` (project members only), `--resolvable=false` (does not block "all threads must be resolved"), `--unique` (skip if the same body exists), `--attach`.
 
 **Examples:**
 ```bash
 # Add comment
-glab mr note 123 -m "LGTM!"
+glab mr note create 123 -m "LGTM!"
 
 # Add closing note
-glab mr note 123 -m "Closing because !456 supersedes this"
+glab mr note create 123 -m "Closing because !456 supersedes this"
+
+# Comment on a line of a file
+glab mr note create 123 --file main.go --line 42 -m "Needs refactoring"
+
+# List unresolved threads, then resolve one by its 8-character prefix
+glab mr note list 123 --state unresolved
+glab mr note resolve 123 abc12345
+
+# Reopen a resolved thread
+glab mr note reopen 123 abc12345
 ```
 
 ### Rebase Merge Request
@@ -299,6 +381,43 @@ glab mr unsubscribe <id>
 glab mr todo <id>
 ```
 
+### Merge dependencies
+
+A merge dependency makes one MR wait for another: the **blocked MR** cannot merge until its **blocking MR** merges. GitLab's UI calls this "merge request dependencies"; the API calls each relationship a **block** and gives it a `block_id`. `glab mr` has no dependency command, so use `glab api`.
+
+**Requires a Premium or Ultimate project.** GitLab enforces the tier on the blocked MR only: a Premium blocked MR can depend on an MR in a Free project, but a Free project's MR cannot depend on anything. On Free, say so plainly and do not retry; adding a dependency will fail. Adding needs at least the Developer role; removing needs a role that can edit the blocked MR.
+
+Use the URL-encoded project path (`group%2Fproject`) or numeric project ID, and the MR's `iid` (the number after `!`).
+
+```bash
+# List what blocks MR 13 (each entry has an id, the block_id)
+glab api "projects/my-group%2Fmy-project/merge_requests/13/blocks"
+
+# Block MR 13 until MR 12 merges (same project)
+glab api "projects/my-group%2Fmy-project/merge_requests/13/blocks" -X POST \
+  -F blocking_merge_request_iid=12
+
+# Blocking MR in another project: add its project path or ID
+glab api "projects/my-group%2Fmy-project/merge_requests/13/blocks" -X POST \
+  -F blocking_merge_request_iid=5 -F blocking_project_id=my-group%2Fother-project
+
+# Remove a dependency: use the block_id from the list call, not the MR number
+glab api "projects/my-group%2Fmy-project/merge_requests/13/blocks/1" -X DELETE
+```
+
+**Responses and errors:**
+| Status | Meaning |
+|--------|---------|
+| `201` | Dependency created |
+| `204` | Dependency removed |
+| `403` | No permission to read the blocking MR or to update the blocked MR |
+| `404` | Blocking MR not found |
+| `409` | That dependency already exists |
+
+If you cannot see the blocking MR, a listed block has no `blocking_merge_request` field. Removing a dependency can let the blocked MR merge before its prerequisite lands, so confirm with the person first.
+
+Check whether an MR is held up by a dependency: `glab api "projects/<path>/merge_requests/<iid>"` returns `detailed_merge_status` (`merge_request_blocked` while a dependency is open).
+
 ## Common Workflows
 
 ### Workflow 1: Review and Approve
@@ -319,7 +438,7 @@ glab mr checkout 123
 glab mr approve 123
 
 # 6. Add comment
-glab mr note 123 -m "Reviewed and approved. Great work!"
+glab mr note create 123 -m "Reviewed and approved. Great work!"
 ```
 
 ### Workflow 2: Create Feature MR
@@ -355,7 +474,10 @@ glab mr create --fill --yes
 | Authentication failed | Invalid/expired token | Run `glab auth login` |
 | MR not found | Invalid ID or no access | Verify ID with `glab mr list` |
 | Permission denied | Insufficient rights | Check project permissions |
-| Cannot merge | Conflicts or pipeline failed | Resolve conflicts, wait for pipeline |
+| Cannot merge | Conflicts, pipeline failed, or an open merge dependency | Resolve conflicts, wait for pipeline, or check `.../blocks` |
+| Adding a merge dependency fails on a Free project | Merge dependencies need Premium or Ultimate on the blocked MR's project (GitLab does not document the exact status code returned) | Tell the person it is likely a tier limit; do not retry |
+| `409` adding a dependency | The dependency already exists | List `.../blocks` to confirm; nothing to do |
+| Delete dependency returns 404 | Used the MR number instead of the `block_id` | List `.../blocks` and use the `id` field |
 | Branch not found | Source branch deleted | Check if branch exists |
 
 ## Related Documentation
