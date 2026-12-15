@@ -69,6 +69,34 @@ class TestMergeDependencies:
 
 
 @pytest.mark.unit
+class TestReviewFixes:
+    def test_discussion_list_is_paginated(self, text):
+        # GitLab returns 20 results per page by default
+        assert re.search(r"discussions\" --paginate", text)
+
+    @pytest.mark.parametrize(
+        "heading",
+        ["### Create merge request for an issue", "### List issues an MR closes", "### Notes and discussions"],
+    )
+    def test_new_headings_are_sentence_case(self, text, heading):
+        assert heading in text
+
+    def test_cross_project_example_uses_numeric_id(self, text):
+        assert "blocking_project_id=<project-id>" in text
+
+    def test_dependency_claims_cite_gitlab_docs(self, text):
+        section = text.split("### Merge dependencies", 1)[1].split("\n### ", 1)[0]
+        assert "docs.gitlab.com" in section
+
+    def test_delete_404_is_not_stated_as_documented(self, text):
+        assert "Delete dependency returns 404" not in text
+
+    @pytest.mark.parametrize("needle", ["--auto-merge=false", "17.8", "fast-forward"])
+    def test_merge_caveats_documented(self, text, needle):
+        assert needle in text
+
+
+@pytest.mark.unit
 class TestNativeCommandCoverage:
     @pytest.mark.parametrize(
         "needle",
@@ -96,7 +124,7 @@ class TestNotesStableRouteFirst:
 
     @pytest.fixture(scope="class")
     def section(self, text):
-        match = re.search(r"### Notes and Discussions\n(.*?)\n### ", text, re.DOTALL)
+        match = re.search(r"### Notes and discussions\n(.*?)\n### ", text, re.DOTALL)
         assert match, "Notes and Discussions section missing"
         return match.group(1)
 
