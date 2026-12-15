@@ -55,7 +55,9 @@ glab mr list [options]
 | `--reviewer=@me` | Filter by reviewer |
 | `--author=<username>` | Filter by author |
 | `--label=<labels>` | Filter by comma-separated labels |
-| `--state=<state>` | Filter by state: opened, closed, merged, all |
+| `-c, --closed` | Only closed MRs (open MRs are the default) |
+| `-M, --merged` | Only merged MRs |
+| `-A, --all` | MRs in every state |
 | `--source-branch=<branch>` | Filter by source branch |
 | `--target-branch=<branch>` | Filter by target branch |
 | `-P, --per-page=<n>` | Number of items per page |
@@ -68,8 +70,8 @@ glab mr list --assignee=@me
 # List review requests for you
 glab mr list --reviewer=@me
 
-# List open MRs with specific label
-glab mr list --state=opened --label=bug
+# List open MRs with specific label (open is the default)
+glab mr list --label=bug
 
 # List MRs targeting main branch
 glab mr list --target-branch=main
@@ -118,7 +120,7 @@ glab mr create [options]
 | `-r, --reviewer=<users>` | Comma-separated reviewers |
 | `-l, --label=<labels>` | Comma-separated labels |
 | `-m, --milestone=<milestone>` | Milestone title |
-| `--squash-on-merge` | Squash commits on merge |
+| `--squash-before-merge` | Squash commits on merge |
 | `--remove-source-branch` | Remove source branch on merge |
 | `-w, --web` | Open created MR in browser |
 | `-y, --yes` | Skip confirmation prompts |
@@ -198,7 +200,7 @@ glab mr reopen <id>
 |------|-------------|
 | `-s, --squash` | Squash commits |
 | `-d, --remove-source-branch` | Delete source branch after merge |
-| `--when-pipeline-succeeds` | Merge when pipeline succeeds |
+| `--auto-merge` | Merge automatically when all merge checks pass |
 | `-m, --message=<msg>` | Custom merge commit message |
 | `-y, --yes` | Skip confirmation |
 
@@ -210,8 +212,8 @@ glab mr merge 123 --squash
 # Merge and delete source branch
 glab mr merge 123 --remove-source-branch
 
-# Auto-merge when pipeline succeeds
-glab mr merge 123 --when-pipeline-succeeds
+# Auto-merge when all merge checks pass
+glab mr merge 123 --auto-merge
 ```
 
 ### Update Merge Request
@@ -226,11 +228,11 @@ glab mr update <id> [options]
 | `-t, --title=<title>` | Update title |
 | `-d, --description=<desc>` | Update description |
 | `-a, --assignee=<users>` | Update assignees |
-| `-r, --reviewer=<users>` | Update reviewers |
+| `--reviewer=<users>` | Update reviewers (prefix `+` to add, `-` or `!` to remove, otherwise replaces) |
 | `-l, --label=<labels>` | Update labels |
-| `--unlabel=<labels>` | Remove labels |
+| `-u, --unlabel=<labels>` | Remove labels |
 | `--draft` | Mark as draft |
-| `--ready` | Mark as ready (remove draft status) |
+| `-r, --ready` | Mark as ready (remove draft status) |
 | `--lock-discussion` | Lock discussion |
 | `--unlock-discussion` | Unlock discussion |
 
@@ -239,8 +241,8 @@ glab mr update <id> [options]
 # Update title
 glab mr update 123 -t "New title"
 
-# Add reviewers
-glab mr update 123 -r "user1,user2"
+# Add reviewers (keeps existing ones)
+glab mr update 123 --reviewer "+user1,+user2"
 
 # Mark as ready (remove draft)
 glab mr update 123 --ready
