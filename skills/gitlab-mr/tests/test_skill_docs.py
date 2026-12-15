@@ -91,6 +91,30 @@ class TestNativeCommandCoverage:
 
 
 @pytest.mark.unit
+class TestNotesStableRouteFirst:
+    """glab marks `mr note` subcommands EXPERIMENTAL, so the stable API route leads."""
+
+    @pytest.fixture(scope="class")
+    def section(self, text):
+        match = re.search(r"### Notes and Discussions\n(.*?)\n### ", text, re.DOTALL)
+        assert match, "Notes and Discussions section missing"
+        return match.group(1)
+
+    def test_stable_api_route_documented(self, section):
+        for needle in ("discussions", "-X PUT", "resolved=true", "/notes"):
+            assert needle in section
+
+    def test_points_to_discussion_skill(self, section):
+        assert "gitlab-discussion" in section
+
+    def test_stable_route_comes_before_experimental_shortcuts(self, section):
+        assert section.index("glab api") < section.index("glab mr note create")
+
+    def test_experimental_warning_precedes_shortcuts(self, section):
+        assert section.index("EXPERIMENTAL") < section.index("glab mr note create")
+
+
+@pytest.mark.unit
 class TestStaleFlagsRemoved:
     @pytest.mark.parametrize(
         "stale",
