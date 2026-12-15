@@ -28,7 +28,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/skills-19-FF6B6B" alt="Skills">
   <img src="https://img.shields.io/badge/glab-CLI-FC6D26?logo=gitlab&logoColor=white" alt="glab CLI">
-  <img src="https://img.shields.io/badge/version-1.1.0-blue" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.2.0-blue" alt="Version">
   <img src="https://img.shields.io/github/stars/grandcamel/GitLab-Assistant-Skills?style=social" alt="GitHub Stars">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License">
 </p>
@@ -381,6 +381,17 @@ glab auth login --hostname gitlab.company.com
 
 - 💬 [GitHub Discussions](https://github.com/grandcamel/GitLab-Assistant-Skills/discussions)
 - 🐛 [Report Issues](https://github.com/grandcamel/GitLab-Assistant-Skills/issues)
+
+---
+
+## What's New in v1.2.0
+
+**`gitlab-mr` gains merge dependencies and catches up with glab 1.139.0:**
+
+- **Merge dependencies** - Make one MR wait for another, list and remove blockers (Premium or Ultimate)
+- **Threads** - Stable `glab api` Discussions route first, `glab mr note` as an experimental shortcut
+- **New native commands** - `mr for`, `mr issues`, `--sha`, `--rebase`, `--skip-ci`, `--merge-after`
+- **Corrected flags** - `--auto-merge`, `--squash-before-merge`, `--closed`/`--merged`/`--all`, `--reviewer`
 
 ---
 

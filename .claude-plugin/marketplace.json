@@ -5,14 +5,14 @@
   },
   "metadata": {
     "description": "GitLab automation skills marketplace for Claude Code",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   "plugins": [
     {
       "name": "gitlab-assistant-skills",
       "source": "./",
       "description": "GitLab automation skills for Claude Code",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "author": {
         "name": "Jason Krueger"
       },
