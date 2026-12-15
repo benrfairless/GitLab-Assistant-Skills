@@ -101,7 +101,7 @@ class TestNotesStableRouteFirst:
         return match.group(1)
 
     def test_stable_api_route_documented(self, section):
-        for needle in ("discussions", "-X PUT", "resolved=true", "/notes"):
+        for needle in ("discussions", "PUT", "resolved=true", "/notes"):
             assert needle in section
 
     def test_points_to_discussion_skill(self, section):

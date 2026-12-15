@@ -28,8 +28,9 @@ Merge request operations for GitLab using the `glab` CLI.
 | Rebase MR | `glab mr rebase <id>` | ⚠️ |
 | Create MR for an issue | `glab mr for <issue-id>` | ⚠️ |
 | List issues an MR closes | `glab mr issues <id>` | - |
-| List discussions | `glab mr note list <id>` | - |
-| Resolve discussion | `glab mr note resolve <id> <discussion-id>` | ⚠️ |
+| List discussions | `glab api projects/<path>/merge_requests/<iid>/discussions` | - |
+| Resolve discussion | `glab api ... /discussions/<discussion_id> --method PUT -f resolved=true` | ⚠️ |
+| Notes shortcut (EXPERIMENTAL) | `glab mr note create\|list\|resolve <id>` | ⚠️ |
 | List merge dependencies | `glab api projects/<path>/merge_requests/<iid>/blocks` | - |
 | Add merge dependency | `glab api ... /blocks -X POST -F blocking_merge_request_iid=<n>` | ⚠️ |
 | Remove merge dependency | `glab api ... /blocks/<block_id> -X DELETE` | ⚠️⚠️ |
@@ -312,13 +313,32 @@ glab mr update 123 -l "approved" --unlabel "needs-review"
 
 ### Notes and Discussions
 
+For threaded comments, prefer the stable `glab api` Discussions route. The [gitlab-discussion](../gitlab-discussion/SKILL.md) skill covers it in full (suggestions, issue threads, bulk resolve). The `glab mr note` subcommands below are a shorter alternative, but glab marks them EXPERIMENTAL.
+
+Use the URL-encoded project path (`my-group%2Fmy-project`) or numeric project ID. The API needs the full discussion `id`, not a prefix.
+
 ```bash
-glab mr note create <id> -m "<message>"
-glab mr note list <id>
-glab mr note resolve <id> <discussion-id>
+# List unresolved threads (id and first line of each)
+glab api "projects/my-group%2Fmy-project/merge_requests/123/discussions" | \
+  jq -r '.[] | select(.notes[0].resolvable == true and .notes[0].resolved == false) | "[\(.id)] \(.notes[0].author.username): \(.notes[0].body | split("\n")[0])"'
+
+# Start a new thread
+glab api "projects/my-group%2Fmy-project/merge_requests/123/discussions" --method POST \
+  -f body="LGTM!"
+
+# Reply in an existing thread
+glab api "projects/my-group%2Fmy-project/merge_requests/123/discussions/<discussion_id>/notes" --method POST \
+  -f body="Good point, I'll fix this."
+
+# Resolve (resolved=false reopens)
+glab api "projects/my-group%2Fmy-project/merge_requests/123/discussions/<discussion_id>" --method PUT \
+  -f resolved=true
 ```
 
-**Subcommands** (marked EXPERIMENTAL by glab, so behaviour may change):
+#### Shortcut: `glab mr note` (EXPERIMENTAL)
+
+glab may change or remove these without notice; fall back to the `glab api` commands above if one fails.
+
 | Subcommand | Purpose |
 |------------|---------|
 | `glab mr note create` | Add a comment as a new thread; `--reply <discussion-id>` replies, `--file` with `--line` or `--old-line` comments on a diff |
@@ -329,13 +349,9 @@ glab mr note resolve <id> <discussion-id>
 
 **Create flags:** `-m, --message`, `--reply`, `--file`, `--line`, `--old-line`, `--internal` (project members only), `--resolvable=false` (does not block "all threads must be resolved"), `--unique` (skip if the same body exists), `--attach`.
 
-**Examples:**
 ```bash
 # Add comment
 glab mr note create 123 -m "LGTM!"
-
-# Add closing note
-glab mr note create 123 -m "Closing because !456 supersedes this"
 
 # Comment on a line of a file
 glab mr note create 123 --file main.go --line 42 -m "Needs refactoring"
@@ -344,7 +360,8 @@ glab mr note create 123 --file main.go --line 42 -m "Needs refactoring"
 glab mr note list 123 --state unresolved
 glab mr note resolve 123 abc12345
 
-# Reopen a resolved thread
+# Reply to a thread, or reopen a resolved one
+glab mr note create 123 --reply abc12345 -m "I'll fix it."
 glab mr note reopen 123 abc12345
 ```
 
@@ -437,8 +454,9 @@ glab mr checkout 123
 # 5. Approve if good
 glab mr approve 123
 
-# 6. Add comment
-glab mr note create 123 -m "Reviewed and approved. Great work!"
+# 6. Add comment (stable API; see Notes and Discussions)
+glab api "projects/my-group%2Fmy-project/merge_requests/123/discussions" --method POST \
+  -f body="Reviewed and approved. Great work!"
 ```
 
 ### Workflow 2: Create Feature MR
